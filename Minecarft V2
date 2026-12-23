@@ -1,0 +1,945 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Voxel Sandbox</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: #7cc4fa;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #stage {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="stage"></div>
+
+  <!-- Center Crosshair -->
+  <div id="crosshair" class="fixed inset-0 pointer-events-none z-20 flex items-center justify-center">
+    <div class="text-white text-2xl font-light drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">+</div>
+  </div>
+
+  <!-- Top HUD -->
+  <div class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <div class="bg-slate-900/75 text-white text-xs px-3 py-1.5 rounded-lg border border-white/15 backdrop-blur-sm">
+      <span>FPS: <strong id="fpsVal">60</strong></span>
+      <span class="mx-2 text-white/30">|</span>
+      <span>Pos: <strong id="posVal">0.0, 4.5, 5.0</strong></span>
+      <span class="mx-2 text-white/30">|</span>
+      <span>Time: <strong id="timeLabel">Day</strong></span>
+    </div>
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <button id="btnBag" type="button" class="bg-slate-900/85 hover:bg-slate-800 text-white text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/20 backdrop-blur-sm">
+        Bag (E)
+      </button>
+      <button id="btnSettings" type="button" class="bg-slate-900/85 hover:bg-slate-800 text-amber-300 text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/20 backdrop-blur-sm">
+        Settings
+      </button>
+    </div>
+  </div>
+
+  <!-- Survival Bag & 2x2 Crafting Modal -->
+  <div id="bagModal" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/70 p-3 backdrop-blur-sm">
+    <div class="w-full max-w-md bg-slate-900 text-white rounded-2xl border border-white/15 p-4 shadow-2xl space-y-4 max-h-[88vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-white/10 pb-2">
+        <h2 class="text-sm font-bold tracking-wide text-amber-300">SURVIVAL INVENTORY &amp; 2×2 CRAFTING</h2>
+        <button id="closeBag" type="button" class="text-xs bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded-lg">Close</button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-950/70 p-3 rounded-xl border border-white/10">
+        <div>
+          <div class="text-[11px] text-slate-300 mb-1.5 font-medium">2×2 Crafting Grid (Tap to fill/clear)</div>
+          <div id="craftGrid" class="grid grid-cols-2 gap-1.5 w-24"></div>
+        </div>
+        <div class="flex flex-col justify-between">
+          <div>
+            <div class="text-[11px] text-slate-300 mb-1.5 font-medium">Craft Output</div>
+            <button id="craftOutputBtn" type="button" class="w-full h-12 rounded-lg bg-slate-800 border border-amber-400/40 flex items-center justify-center text-xs font-semibold text-amber-200 hover:bg-slate-700">
+              Empty
+            </button>
+          </div>
+          <div class="flex gap-1.5 mt-2">
+            <button id="quickCraftPlanks" type="button" class="flex-1 text-[10px] bg-amber-700/80 hover:bg-amber-600 py-1.5 rounded-md font-semibold">1 Wood → 4 Planks</button>
+            <button id="quickCraftPick" type="button" class="flex-1 text-[10px] bg-sky-700/80 hover:bg-sky-600 py-1.5 rounded-md font-semibold">3 Planks → Pickaxe</button>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="text-[11px] text-slate-300 mb-1.5 font-medium">Collected Items (Tap to select in hotbar)</div>
+        <div id="bagSlots" class="grid grid-cols-5 gap-1.5"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/70 p-3 backdrop-blur-sm">
+    <div class="w-full max-w-sm bg-slate-900 text-white rounded-2xl border border-white/15 p-4 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-white/10 pb-2">
+        <h2 class="text-sm font-bold tracking-wide text-amber-300">SURVIVAL SETTINGS</h2>
+        <button id="closeSettings" type="button" class="text-xs bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded-lg">Done</button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div class="flex items-center justify-between bg-slate-950/60 p-2.5 rounded-xl border border-white/10">
+          <span>Mode</span>
+          <span class="font-bold text-emerald-400">Survival (Locked)</span>
+        </div>
+
+        <label class="flex items-center justify-between bg-slate-950/60 p-2.5 rounded-xl border border-white/10 cursor-pointer">
+          <span>Day / Night Cycle</span>
+          <input id="toggleDayCycle" type="checkbox" checked class="w-4 h-4 accent-amber-400" />
+        </label>
+
+        <div class="bg-slate-950/60 p-2.5 rounded-xl border border-white/10 space-y-1.5">
+          <div class="flex justify-between">
+            <span>Time of Day</span>
+            <span id="timeSliderVal" class="text-amber-300 font-semibold">0.25 (Day)</span>
+          </div>
+          <input id="timeSlider" type="range" min="0" max="1" step="0.01" value="0.25" class="w-full accent-amber-400" />
+          <div class="flex gap-1.5 pt-1">
+            <button id="setDayBtn" type="button" class="flex-1 bg-sky-700/80 hover:bg-sky-600 py-1 rounded-md font-semibold">Day</button>
+            <button id="setNightBtn" type="button" class="flex-1 bg-indigo-900/90 hover:bg-indigo-800 py-1 rounded-md font-semibold">Night</button>
+          </div>
+        </div>
+
+        <div class="bg-slate-950/60 p-2.5 rounded-xl border border-white/10 space-y-1.5">
+          <div class="flex justify-between">
+            <span>Chunk Radius</span>
+            <span id="radiusVal" class="text-amber-300 font-semibold">2</span>
+          </div>
+          <input id="radiusSlider" type="range" min="1" max="3" step="1" value="2" class="w-full accent-amber-400" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Touch Controls -->
+  <div id="touchControls" class="fixed inset-x-4 bottom-24 z-30 flex justify-between items-end pointer-events-none">
+    <!-- Virtual Joystick -->
+    <div id="joyZone" class="w-28 h-28 rounded-full bg-slate-900/60 border border-white/25 relative pointer-events-auto touch-none backdrop-blur-sm">
+      <div id="joyKnob" class="w-11 h-11 rounded-full bg-white/85 shadow-lg absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none"></div>
+    </div>
+
+    <!-- Action Buttons: Jump, Mine, Place -->
+    <div class="flex flex-col items-end gap-2.5 pointer-events-auto">
+      <button id="btnJump" type="button" class="w-14 h-14 rounded-full bg-sky-500/90 active:bg-sky-400 text-white font-bold shadow-lg border border-white/30 flex items-center justify-center text-lg touch-none">
+        ↑
+      </button>
+      <div class="flex items-center gap-2.5">
+        <button id="btnMine" type="button" class="px-4 h-14 rounded-2xl bg-rose-600/90 active:bg-rose-500 text-white font-semibold shadow-lg border border-white/30 flex items-center justify-center text-sm touch-none">
+          Mine
+        </button>
+        <button id="btnPlace" type="button" class="px-4 h-14 rounded-2xl bg-emerald-600/90 active:bg-emerald-500 text-white font-semibold shadow-lg border border-white/30 flex items-center justify-center text-sm touch-none">
+          Place
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Hotbar -->
+  <div class="fixed inset-x-0 bottom-3 z-30 flex justify-center px-2 pointer-events-none">
+    <div id="hotbar" class="flex items-center gap-1.5 bg-slate-950/80 p-1.5 rounded-xl border border-white/15 backdrop-blur-sm pointer-events-auto overflow-x-auto max-w-full"></div>
+  </div>
+
+  <script>
+    const stageEl = document.getElementById('stage') || (() => {
+      const d = document.createElement('div');
+      d.id = 'stage';
+      d.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;';
+      document.body.prepend(d);
+      return d;
+    })();
+
+    function getViewportSize() {
+      const rect = stageEl.getBoundingClientRect();
+      const w = Math.max(1, Math.round(rect.width || window.innerWidth || document.documentElement.clientWidth || 800));
+      const h = Math.max(1, Math.round(rect.height || window.innerHeight || document.documentElement.clientHeight || 600));
+      return { w, h };
+    }
+
+    function createBlockTexture(baseHex, speckHex, borderHex, topStripHex) {
+      const c = document.createElement('canvas');
+      c.width = 16;
+      c.height = 16;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, 16, 16);
+      ctx.fillStyle = speckHex;
+      for (let i = 0; i < 16; i++) {
+        const px = (i * 7 + 3) % 16;
+        const py = (i * 11 + 5) % 16;
+        ctx.fillRect(px, py, 2, 2);
+      }
+      if (topStripHex) {
+        ctx.fillStyle = topStripHex;
+        ctx.fillRect(0, 0, 16, 4);
+      }
+      if (borderHex) {
+        ctx.strokeStyle = borderHex;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(0.5, 0.5, 15, 15);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.NearestFilter;
+      tex.needsUpdate = true;
+      return { tex };
+    }
+
+    window.TEXTURE_BANK = {
+      grassTop: createBlockTexture('#5ca832', '#498b25', 'rgba(0,0,0,0.08)'),
+      grassSide: createBlockTexture('#7c5332', '#644126', 'rgba(0,0,0,0.08)', '#5ca832'),
+      dirt: createBlockTexture('#7c5332', '#613e23', 'rgba(0,0,0,0.12)'),
+      stone: createBlockTexture('#868e96', '#6c757d', 'rgba(0,0,0,0.12)'),
+      wood: createBlockTexture('#8f5e34', '#6b4221', 'rgba(0,0,0,0.14)'),
+      brick: createBlockTexture('#a84232', '#822e22', 'rgba(0,0,0,0.16)'),
+      sand: createBlockTexture('#e5cf84', '#cbb365', 'rgba(0,0,0,0.08)'),
+      leaves: createBlockTexture('#3f8f29', '#2d6e1d', 'rgba(0,0,0,0.1)'),
+      deepslate: createBlockTexture('#474b54', '#34373e', 'rgba(0,0,0,0.18)'),
+      cobblestone: createBlockTexture('#6c7278', '#4f5459', 'rgba(0,0,0,0.2)'),
+      coal_ore: createBlockTexture('#7c838a', '#24272b', 'rgba(0,0,0,0.15)'),
+      iron_ore: createBlockTexture('#828991', '#d4a373', 'rgba(0,0,0,0.15)'),
+      bedrock: createBlockTexture('#2c2f33', '#16181a', 'rgba(0,0,0,0.25)'),
+      planks: createBlockTexture('#b8864b', '#966935', 'rgba(0,0,0,0.15)')
+    };
+
+    const ITEM_DEFS = {
+      grass: { id: 'grass', name: 'Grass', color: '#5ca832', isBlock: true, blockType: 0, requiresPickaxe: false },
+      dirt: { id: 'dirt', name: 'Dirt', color: '#7c5332', isBlock: true, blockType: 1, requiresPickaxe: false },
+      stone: { id: 'stone', name: 'Stone', color: '#868e96', isBlock: true, blockType: 2, requiresPickaxe: true },
+      wood: { id: 'wood', name: 'Wood', color: '#8f5e34', isBlock: true, blockType: 3, requiresPickaxe: false },
+      brick: { id: 'brick', name: 'Brick', color: '#a84232', isBlock: true, blockType: 4, requiresPickaxe: true },
+      sand: { id: 'sand', name: 'Sand', color: '#e5cf84', isBlock: true, blockType: 5, requiresPickaxe: false },
+      leaves: { id: 'leaves', name: 'Leaves', color: '#3f8f29', isBlock: true, blockType: 6, requiresPickaxe: false },
+      deepslate: { id: 'deepslate', name: 'Deepslate', color: '#474b54', isBlock: true, blockType: 7, requiresPickaxe: true },
+      cobblestone: { id: 'cobblestone', name: 'Cobble', color: '#6c7278', isBlock: true, blockType: 8, requiresPickaxe: true },
+      coal_ore: { id: 'coal_ore', name: 'Coal Ore', color: '#3b3f45', isBlock: true, blockType: 9, requiresPickaxe: true },
+      iron_ore: { id: 'iron_ore', name: 'Iron Ore', color: '#b89678', isBlock: true, blockType: 10, requiresPickaxe: true },
+      bedrock: { id: 'bedrock', name: 'Bedrock', color: '#26292d', isBlock: true, blockType: 11, requiresPickaxe: false, unbreakable: true },
+      planks: { id: 'planks', name: 'Planks', color: '#b8864b', isBlock: true, blockType: 12, requiresPickaxe: false },
+      wooden_pickaxe: { id: 'wooden_pickaxe', name: 'Wood Pick', color: '#d99b52', isBlock: false, isPickaxe: true }
+    };
+
+    const BLOCK_TYPE_TO_ITEM = {
+      0: 'grass',
+      1: 'dirt',
+      2: 'cobblestone',
+      3: 'wood',
+      4: 'brick',
+      5: 'sand',
+      6: 'leaves',
+      7: 'deepslate',
+      8: 'cobblestone',
+      9: 'coal_ore',
+      10: 'iron_ore',
+      11: 'bedrock',
+      12: 'planks'
+    };
+
+    function showRuntimeError(err) {
+      let box = document.getElementById('runtimeErrorBox');
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'runtimeErrorBox';
+        box.style.cssText = 'position:fixed;top:52px;left:12px;right:12px;z-index:9999;background:rgba(127,29,29,0.95);color:#fff;padding:10px 12px;border-radius:8px;font:12px/1.4 monospace;pointer-events:none;';
+        document.body.appendChild(box);
+      }
+      box.textContent = 'Render Error: ' + (err && err.message ? err.message : String(err));
+    }
+    window.addEventListener('error', (ev) => showRuntimeError(ev.error || ev.message));
+
+    const initSize = getViewportSize();
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x7cc4fa);
+    scene.fog = new THREE.Fog(0x7cc4fa, 22, 56);
+
+    const camera = new THREE.PerspectiveCamera(75, initSize.w / initSize.h, 0.1, 110);
+    const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    renderer.setSize(initSize.w, initSize.h);
+    renderer.domElement.style.touchAction = 'none';
+    stageEl.appendChild(renderer.domElement);
+
+    function syncRendererSize() {
+      const { w, h } = getViewportSize();
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+      renderer.setSize(w, h);
+    }
+
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.85);
+    scene.add(ambientLight);
+    const sunLight = new THREE.DirectionalLight(0xffffff, 0.85);
+    sunLight.position.set(20, 36, 16);
+    scene.add(sunLight);
+
+    const starGeo = new THREE.BufferGeometry();
+    const starVerts = [];
+    for (let i = 0; i < 320; i++) {
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.random() * Math.PI * 0.5;
+      const r = 75;
+      starVerts.push(
+        r * Math.sin(phi) * Math.cos(theta),
+        r * Math.cos(phi) + 8,
+        r * Math.sin(phi) * Math.sin(theta)
+      );
+    }
+    starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starVerts, 3));
+    const starPoints = new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({ color: 0xffffff, size: 0.9, transparent: true, opacity: 0 })
+    );
+    scene.add(starPoints);
+
+    const moonMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(5, 5, 5),
+      new THREE.MeshBasicMaterial({ color: 0xf1f5f9, transparent: true, opacity: 0.9 })
+    );
+    scene.add(moonMesh);
+
+    const settingsState = {
+      dayCycle: true,
+      timeOfDay: 0.25,
+      chunkRadius: 2
+    };
+
+    const timeLabelEl = document.getElementById('timeLabel');
+    const timeSliderEl = document.getElementById('timeSlider');
+    const timeSliderValEl = document.getElementById('timeSliderVal');
+    const radiusSliderEl = document.getElementById('radiusSlider');
+    const radiusValEl = document.getElementById('radiusVal');
+    const toggleDayCycleEl = document.getElementById('toggleDayCycle');
+
+    function applyTimeOfDay(t) {
+      settingsState.timeOfDay = ((t % 1) + 1) % 1;
+      const angle = settingsState.timeOfDay * Math.PI * 2;
+      const daylight = Math.max(0, Math.sin(angle));
+      const nightFactor = 1 - daylight;
+
+      const dayCol = new THREE.Color(0x7cc4fa);
+      const duskCol = new THREE.Color(0xd97742);
+      const nightCol = new THREE.Color(0x091124);
+
+      const skyCol = new THREE.Color();
+      if (daylight > 0.25) {
+        skyCol.copy(nightCol).lerp(dayCol, Math.min(1, (daylight - 0.25) / 0.75));
+      } else {
+        skyCol.copy(nightCol).lerp(duskCol, (daylight / 0.25) * 0.45);
+      }
+
+      scene.background.copy(skyCol);
+      if (scene.fog) scene.fog.color.copy(skyCol);
+
+      ambientLight.intensity = 0.22 + daylight * 0.65;
+      ambientLight.color.setHex(nightFactor > 0.6 ? 0x64748b : 0xffffff);
+      sunLight.intensity = 0.1 + daylight * 0.85;
+      sunLight.position.set(Math.cos(angle) * 40, Math.sin(angle) * 40, 18);
+
+      moonMesh.position.set(
+        player.pos.x - Math.cos(angle) * 55,
+        player.pos.y - Math.sin(angle) * 55 + 12,
+        player.pos.z - 25
+      );
+      moonMesh.material.opacity = 0.25 + nightFactor * 0.7;
+      starPoints.position.copy(player.pos);
+      starPoints.material.opacity = Math.max(0, (nightFactor - 0.35) / 0.65) * 0.9;
+
+      const isNight = daylight < 0.22;
+      if (timeLabelEl) timeLabelEl.textContent = isNight ? 'Night' : 'Day';
+      if (timeSliderEl && document.activeElement !== timeSliderEl) {
+        timeSliderEl.value = settingsState.timeOfDay.toFixed(2);
+      }
+      if (timeSliderValEl) {
+        timeSliderValEl.textContent = `${settingsState.timeOfDay.toFixed(2)} (${isNight ? 'Night' : 'Day'})`;
+      }
+    }
+
+    const player = {
+      pos: new THREE.Vector3(0, 4.5, 5),
+      vel: new THREE.Vector3(),
+      yaw: 0,
+      pitch: 0,
+      onGround: false,
+      swingTime: 0,
+      walkCycle: 0
+    };
+
+    const HOTBAR_SIZE = 8;
+    const hotbarSlots = Array.from({ length: HOTBAR_SIZE }, () => ({ itemId: null, count: 0 }));
+    const bagItems = {};
+    const craftGrid = [null, null, null, null];
+    let selectedSlotIndex = 0;
+
+    function hasWoodenPickaxe() {
+      if ((bagItems.wooden_pickaxe || 0) > 0) return true;
+      return hotbarSlots.some((s) => s.itemId === 'wooden_pickaxe' && s.count > 0);
+    }
+
+    function addCollectedItem(itemId, amount = 1) {
+      if (!itemId || !ITEM_DEFS[itemId] || amount <= 0) return;
+      bagItems[itemId] = (bagItems[itemId] || 0) + amount;
+
+      const existingIdx = hotbarSlots.findIndex((s) => s.itemId === itemId);
+      if (existingIdx !== -1) {
+        hotbarSlots[existingIdx].count += amount;
+      } else {
+        const emptyIdx = hotbarSlots.findIndex((s) => !s.itemId);
+        if (emptyIdx !== -1) {
+          hotbarSlots[emptyIdx].itemId = itemId;
+          hotbarSlots[emptyIdx].count = amount;
+        }
+      }
+      renderHotbar();
+      renderBagAndCrafting();
+    }
+
+    function consumeCollectedItem(itemId, amount = 1) {
+      if (!itemId || amount <= 0) return false;
+      const total = bagItems[itemId] || 0;
+      if (total < amount) return false;
+      bagItems[itemId] = total - amount;
+      if (bagItems[itemId] <= 0) delete bagItems[itemId];
+
+      let rem = amount;
+      for (let i = 0; i < hotbarSlots.length && rem > 0; i++) {
+        const slot = hotbarSlots[i];
+        if (slot.itemId === itemId) {
+          const take = Math.min(slot.count, rem);
+          slot.count -= take;
+          rem -= take;
+          if (slot.count <= 0) {
+            slot.itemId = null;
+            slot.count = 0;
+          }
+        }
+      }
+      renderHotbar();
+      renderBagAndCrafting();
+      return true;
+    }
+
+    function evaluateCraftRecipe() {
+      const nonEmpty = craftGrid.filter(Boolean);
+      const woodCount = nonEmpty.filter((id) => id === 'wood').length;
+      const planksCount = nonEmpty.filter((id) => id === 'planks').length;
+      if (nonEmpty.length === 1 && woodCount === 1) {
+        return { itemId: 'planks', count: 4, label: '4 Planks' };
+      }
+      if (nonEmpty.length === 3 && planksCount === 3) {
+        return { itemId: 'wooden_pickaxe', count: 1, label: '1 Wood Pickaxe' };
+      }
+      return null;
+    }
+
+    const hotbarEl = document.getElementById('hotbar');
+    function renderHotbar() {
+      if (!hotbarEl) return;
+      hotbarEl.innerHTML = '';
+      hotbarSlots.forEach((slot, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const active = idx === selectedSlotIndex;
+        const def = slot.itemId ? ITEM_DEFS[slot.itemId] : null;
+        btn.className = `relative flex flex-col items-center justify-center w-12 h-12 rounded-lg border transition ${
+          active
+            ? 'border-amber-300 bg-white/20 scale-105 shadow-md'
+            : 'border-white/15 bg-slate-800/80 opacity-90 hover:opacity-100'
+        }`;
+        if (def) {
+          btn.innerHTML = `
+            <span class="w-5 h-5 rounded-sm border border-black/30 mb-0.5" style="background:${def.color}"></span>
+            <span class="text-[9px] leading-none text-white/95 truncate max-w-full px-0.5">${def.name}</span>
+            <span class="absolute top-0.5 right-1 text-[10px] font-bold text-amber-200">${slot.count}</span>
+          `;
+        } else {
+          btn.innerHTML = `<span class="text-[10px] text-white/30">${idx + 1}</span>`;
+        }
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          selectedSlotIndex = idx;
+          renderHotbar();
+        });
+        hotbarEl.appendChild(btn);
+      });
+    }
+    renderHotbar();
+
+    const bagModalEl = document.getElementById('bagModal');
+    const bagSlotsEl = document.getElementById('bagSlots');
+    const craftGridEl = document.getElementById('craftGrid');
+    const craftOutputBtnEl = document.getElementById('craftOutputBtn');
+
+    function renderBagAndCrafting() {
+      if (!bagSlotsEl || !craftGridEl || !craftOutputBtnEl) return;
+
+      craftGridEl.innerHTML = '';
+      craftGrid.forEach((itemId, idx) => {
+        const cell = document.createElement('button');
+        cell.type = 'button';
+        const def = itemId ? ITEM_DEFS[itemId] : null;
+        cell.className = 'w-11 h-11 rounded-lg bg-slate-800 border border-white/15 flex flex-col items-center justify-center text-[9px]';
+        if (def) {
+          cell.innerHTML = `<span class="w-4 h-4 rounded-sm mb-0.5" style="background:${def.color}"></span><span class="truncate max-w-full px-0.5">${def.name}</span>`;
+        } else {
+          cell.innerHTML = `<span class="text-white/25">+</span>`;
+        }
+        cell.addEventListener('click', () => {
+          if (craftGrid[idx]) {
+            const returnedId = craftGrid[idx];
+            craftGrid[idx] = null;
+            addCollectedItem(returnedId, 1);
+          } else {
+            const activeSlot = hotbarSlots[selectedSlotIndex];
+            const pickId = activeSlot && activeSlot.itemId ? activeSlot.itemId : Object.keys(bagItems)[0];
+            if (pickId && consumeCollectedItem(pickId, 1)) {
+              craftGrid[idx] = pickId;
+            }
+          }
+          renderBagAndCrafting();
+        });
+        craftGridEl.appendChild(cell);
+      });
+
+      const recipe = evaluateCraftRecipe();
+      if (recipe) {
+        craftOutputBtnEl.textContent = `Craft ${recipe.label}`;
+        craftOutputBtnEl.className = 'w-full h-12 rounded-lg bg-emerald-700/80 border border-emerald-300/50 flex items-center justify-center text-xs font-bold text-white hover:bg-emerald-600';
+      } else {
+        craftOutputBtnEl.textContent = 'Empty';
+        craftOutputBtnEl.className = 'w-full h-12 rounded-lg bg-slate-800 border border-amber-400/30 flex items-center justify-center text-xs font-semibold text-amber-200/60';
+      }
+
+      bagSlotsEl.innerHTML = '';
+      const entries = Object.entries(bagItems).filter(([, cnt]) => cnt > 0);
+      if (!entries.length) {
+        bagSlotsEl.innerHTML = '<div class="col-span-5 text-center text-xs text-slate-400 py-3">Your bag is empty. Mine blocks to collect items!</div>';
+        return;
+      }
+      entries.forEach(([itemId, cnt]) => {
+        const def = ITEM_DEFS[itemId];
+        if (!def) return;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'flex flex-col items-center justify-center p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/15';
+        b.innerHTML = `
+          <span class="w-5 h-5 rounded-sm mb-0.5" style="background:${def.color}"></span>
+          <span class="text-[9px] truncate max-w-full">${def.name}</span>
+          <span class="text-[10px] font-bold text-amber-300">×${cnt}</span>
+        `;
+        b.addEventListener('click', () => {
+          hotbarSlots[selectedSlotIndex] = { itemId, count: cnt };
+          renderHotbar();
+        });
+        bagSlotsEl.appendChild(b);
+      });
+    }
+
+    function openBagModal(toggleOnly = false) {
+      const isOpen = !bagModalEl.classList.contains('hidden');
+      if (toggleOnly && isOpen) {
+        bagModalEl.classList.add('hidden');
+        bagModalEl.classList.remove('flex');
+        return;
+      }
+      renderBagAndCrafting();
+      bagModalEl.classList.remove('hidden');
+      bagModalEl.classList.add('flex');
+    }
+
+    document.getElementById('btnBag').addEventListener('click', () => openBagModal(true));
+    document.getElementById('closeBag').addEventListener('click', () => {
+      bagModalEl.classList.add('hidden');
+      bagModalEl.classList.remove('flex');
+    });
+
+    craftOutputBtnEl.addEventListener('click', () => {
+      const recipe = evaluateCraftRecipe();
+      if (!recipe) return;
+      for (let i = 0; i < craftGrid.length; i++) craftGrid[i] = null;
+      addCollectedItem(recipe.itemId, recipe.count);
+      renderBagAndCrafting();
+    });
+
+    document.getElementById('quickCraftPlanks').addEventListener('click', () => {
+      if (consumeCollectedItem('wood', 1)) {
+        addCollectedItem('planks', 4);
+      }
+    });
+
+    document.getElementById('quickCraftPick').addEventListener('click', () => {
+      if (consumeCollectedItem('planks', 3)) {
+        addCollectedItem('wooden_pickaxe', 1);
+      }
+    });
+
+    const settingsModalEl = document.getElementById('settingsModal');
+    document.getElementById('btnSettings').addEventListener('click', () => {
+      settingsModalEl.classList.remove('hidden');
+      settingsModalEl.classList.add('flex');
+    });
+    document.getElementById('closeSettings').addEventListener('click', () => {
+      settingsModalEl.classList.add('hidden');
+      settingsModalEl.classList.remove('flex');
+    });
+    toggleDayCycleEl.addEventListener('change', (e) => {
+      settingsState.dayCycle = e.target.checked;
+    });
+    timeSliderEl.addEventListener('input', (e) => {
+      applyTimeOfDay(parseFloat(e.target.value));
+    });
+    document.getElementById('setDayBtn').addEventListener('click', () => applyTimeOfDay(0.25));
+    document.getElementById('setNightBtn').addEventListener('click', () => applyTimeOfDay(0.75));
+    radiusSliderEl.addEventListener('input', (e) => {
+      settingsState.chunkRadius = parseInt(e.target.value, 10) || 2;
+      radiusValEl.textContent = String(settingsState.chunkRadius);
+      lastChunkCenter = '';
+      updateChunksAround(player.pos.x, player.pos.z, settingsState.chunkRadius, false);
+    });
+
+    const mobs = [];
+    const keys = {};
+    const joyVec = { x: 0, y: 0 };
+    let touchJumpHeld = false;
+    let touchMineHeld = false;
+    let mineRepeatTimer = 0;
+
+    const playerAvatar = new THREE.Group();
+    const headMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5, 0.5, 0.5),
+      new THREE.MeshLambertMaterial({ color: 0xf5cba7 })
+    );
+    headMesh.position.y = 1.5;
+    const torsoMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.55, 0.75, 0.3),
+      new THREE.MeshLambertMaterial({ color: 0x2563eb })
+    );
+    torsoMesh.position.y = 0.85;
+    const leftArmMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.65, 0.22),
+      new THREE.MeshLambertMaterial({ color: 0xf5cba7 })
+    );
+    leftArmMesh.position.set(-0.4, 0.88, 0);
+    const rightArmMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.65, 0.22),
+      new THREE.MeshLambertMaterial({ color: 0xf5cba7 })
+    );
+    rightArmMesh.position.set(0.4, 0.88, 0);
+    const leftLegMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 0.48, 0.24),
+      new THREE.MeshLambertMaterial({ color: 0x1e293b })
+    );
+    leftLegMesh.position.set(-0.14, 0.24, 0);
+    const rightLegMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 0.48, 0.24),
+      new THREE.MeshLambertMaterial({ color: 0x1e293b })
+    );
+    rightLegMesh.position.set(0.14, 0.24, 0);
+    playerAvatar.add(headMesh, torsoMesh, leftArmMesh, rightArmMesh, leftLegMesh, rightLegMesh);
+    playerAvatar.visible = false;
+    scene.add(playerAvatar);
+
+    function updateMobs(dt) {
+      for (let i = mobs.length - 1; i >= 0; i--) {
+        const m = mobs[i];
+        m.walkPhase = (m.walkPhase || 0) + dt * 6;
+        if (m.legL && m.legR) {
+          m.legL.rotation.x = Math.sin(m.walkPhase) * 0.5;
+          m.legR.rotation.x = -Math.sin(m.walkPhase) * 0.5;
+        }
+      }
+    }
+
+    const particles = [];
+    const particleGeo = new THREE.BoxGeometry(0.14, 0.14, 0.14);
+    function spawnParticles(x, y, z, colorHex, count = 8) {
+      const mat = new THREE.MeshLambertMaterial({ color: colorHex });
+      for (let i = 0; i < count; i++) {
+        const mesh = new THREE.Mesh(particleGeo, mat);
+        mesh.position.set(
+          x + (Math.random() - 0.5) * 0.6,
+          y + (Math.random() - 0.5) * 0.6,
+          z + (Math.random() - 0.5) * 0.6
+        );
+        const vel = new THREE.Vector3(
+          (Math.random() - 0.5) * 4.5,
+          Math.random() * 4.2 + 1.2,
+          (Math.random() - 0.5) * 4.5
+        );
+        scene.add(mesh);
+        particles.push({ mesh, vel, life: 0.45 + Math.random() * 0.2 });
+      }
+    }
+
+    function updateParticles(dt) {
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          scene.remove(p.mesh);
+          particles.splice(i, 1);
+          continue;
+        }
+        p.vel.y -= 14 * dt;
+        p.mesh.position.addScaledVector(p.vel, dt);
+        p.mesh.rotation.x += dt * 4;
+        p.mesh.rotation.y += dt * 3;
+      }
+    }
+
+    // Block selection hitbox (Minecraft-style outline around targeted block)
+    const highlightGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.015, 1.015, 1.015));
+    const highlightMat = new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.72 });
+    const blockHighlight = new THREE.LineSegments(highlightGeo, highlightMat);
+    blockHighlight.visible = false;
+    scene.add(blockHighlight);
+
+    // Progressive crack overlay textures (6 stages)
+    function createCrackTextures() {
+      const stages = [];
+      for (let s = 1; s <= 6; s++) {
+        const c = document.createElement('canvas');
+        c.width = 16;
+        c.height = 16;
+        const ctx = c.getContext('2d');
+        ctx.clearRect(0, 0, 16, 16);
+        ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.lineWidth = 1.2;
+        const lines = s * 3;
+        for (let i = 0; i < lines; i++) {
+          const x1 = ((i * 7 + s * 3) % 14) + 1;
+          const y1 = ((i * 5 + s * 11) % 14) + 1;
+          const x2 = Math.max(0, Math.min(16, x1 + (((i * 13) % 7) - 3)));
+          const y2 = Math.max(0, Math.min(16, y1 + (((i * 17) % 7) - 3)));
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.magFilter = THREE.NearestFilter;
+        tex.minFilter = THREE.NearestFilter;
+        stages.push(tex);
+      }
+      return stages;
+    }
+    const crackTextures = createCrackTextures();
+    const crackOverlayMat = new THREE.MeshBasicMaterial({
+      map: crackTextures[0],
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2
+    });
+    const crackOverlay = new THREE.Mesh(new THREE.BoxGeometry(1.01, 1.01, 1.01), crackOverlayMat);
+    crackOverlay.visible = false;
+    scene.add(crackOverlay);
+
+    // Dropped items on the ground
+    const droppedItems = [];
+    const dropGeo = new THREE.BoxGeometry(0.28, 0.28, 0.28);
+    function spawnDroppedItem(x, y, z, itemId, colorHex) {
+      const mat = new THREE.MeshLambertMaterial({ color: colorHex || 0xffffff });
+      const mesh = new THREE.Mesh(dropGeo, mat);
+      mesh.position.set(x, y, z);
+      scene.add(mesh);
+      droppedItems.push({
+        mesh,
+        itemId,
+        vel: new THREE.Vector3((Math.random() - 0.5) * 2.2, 3.6, (Math.random() - 0.5) * 2.2),
+        age: 0,
+        bobOffset: Math.random() * Math.PI * 2
+      });
+    }
+
+    function updateDroppedItems(dt) {
+      for (let i = droppedItems.length - 1; i >= 0; i--) {
+        const d = droppedItems[i];
+        d.age += dt;
+        d.vel.y -= 14 * dt;
+
+        const nextY = d.mesh.position.y + d.vel.y * dt;
+        const groundY = Math.round(nextY - 0.14);
+        if (isSolidBlock(d.mesh.position.x, groundY, d.mesh.position.z) && d.vel.y < 0) {
+          d.mesh.position.y = groundY + 0.65;
+          d.vel.y = 0;
+          d.vel.x *= 0.82;
+          d.vel.z *= 0.82;
+        } else {
+          d.mesh.position.y = nextY;
+        }
+
+        d.mesh.position.x += d.vel.x * dt;
+        d.mesh.position.z += d.vel.z * dt;
+        d.mesh.rotation.y += dt * 2.4;
+
+        // Pickup when player walks close
+        const dist = d.mesh.position.distanceTo(player.pos);
+        if (d.age > 0.25 && dist < 2.2) {
+          addCollectedItem(d.itemId, 1);
+          scene.remove(d.mesh);
+          droppedItems.splice(i, 1);
+        }
+      }
+    }
+
+    let targetHit = null;
+    let miningKey = null;
+    let miningProgress = 0;
+
+    function getBreakDuration(def) {
+      if (!def) return 0.5;
+      if (def.requiresPickaxe) return hasWoodenPickaxe() ? 0.95 : 2.6;
+      return 0.45;
+    }
+
+    function resetMiningProgress() {
+      miningKey = null;
+      miningProgress = 0;
+      crackOverlay.visible = false;
+    }
+
+    function hash3(x, y, z) {
+      const n = Math.sin((x + WORLD_SEED * 0.01) * 127.1 + y * 311.7 + (z - WORLD_SEED * 0.01) * 74.7) * 43758.5453123;
+      return n - Math.floor(n);
+    }
+
+    function getStructureTypeForChunk(cx, cz) {
+      const r = hash3(cx, 17, cz);
+      if (r > 0.88) return 'cabin';
+      if (r < 0.09) return 'ruin';
+      return null;
+    }
+
+    const CHUNK_SIZE = 16;
+    const MIN_WORLD_Y = -18;
+    const DEEPSLATE_Y = -7;
+    const chunks = new Map();
+    const worldEdits = new Map();
+    const generatedBlocks = new Map();
+    const blockGeo = new THREE.BoxGeometry(1, 1, 1);
+    const matCache = new Map();
+    const dummyObj = new THREE.Object3D();
+
+    function getBlockAt(x, y, z) {
+      const ix = Math.round(x);
+      const iy = Math.round(y);
+      const iz = Math.round(z);
+      if (iy < MIN_WORLD_Y) return null;
+      const k = `${ix},${iy},${iz}`;
+      if (worldEdits.has(k)) return worldEdits.get(k);
+      if (generatedBlocks.has(k)) return generatedBlocks.get(k);
+      const topY = terrainHeightAt(ix, iz);
+      if (iy > topY) return null;
+      if (iy === MIN_WORLD_Y) return 11; // Bedrock
+      if (iy === topY) return 0; // Grass
+      if (iy >= topY - 3) return 1; // Dirt layers
+      if (iy <= DEEPSLATE_Y) {
+        const oreRoll = hash3(ix, iy, iz);
+        if (oreRoll > 0.965) return 10; // Iron ore
+        if (oreRoll > 0.93) return 9; // Coal ore
+        return 7; // Deepslate
+      }
+      const stoneOreRoll = hash3(ix, iy, iz);
+      if (stoneOreRoll > 0.96) return 10; // Iron ore
+      if (stoneOreRoll > 0.91) return 9; // Coal ore
+      return 2; // Stone
+    }
+
+    function isSolidBlock(bx, by, bz) {
+      return getBlockAt(Math.round(bx), Math.round(by), Math.round(bz)) !== null;
+    }
+
+    function collidesAABB(x, feetY, z) {
+      const r = 0.3;
+      const minX = Math.round(x - r + 0.001);
+      const maxX = Math.round(x + r - 0.001);
+      const minY = Math.round(feetY - 0.5 + 0.001);
+      const maxY = Math.round(feetY - 0.5 + 1.75 - 0.001);
+      const minZ = Math.round(z - r + 0.001);
+      const maxZ = Math.round(z + r - 0.001);
+      for (let y = minY; y <= maxY; y++) {
+        for (let zc = minZ; zc <= maxZ; zc++) {
+          for (let xc = minX; xc <= maxX; xc++) {
+            if (isSolidBlock(xc, y, zc)) return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function getBlockMaterials(typeIdx) {
+      if (matCache.has(typeIdx)) return matCache.get(typeIdx);
+      const texMap = {
+        1: TEXTURE_BANK.dirt.tex,
+        2: TEXTURE_BANK.stone.tex,
+        3: TEXTURE_BANK.wood.tex,
+        4: TEXTURE_BANK.brick.tex,
+        5: TEXTURE_BANK.sand.tex,
+        6: TEXTURE_BANK.leaves.tex,
+        7: TEXTURE_BANK.deepslate.tex,
+        8: TEXTURE_BANK.cobblestone.tex,
+        9: TEXTURE_BANK.coal_ore.tex,
+        10: TEXTURE_BANK.iron_ore.tex,
+        11: TEXTURE_BANK.bedrock.tex,
+        12: TEXTURE_BANK.planks.tex
+      };
+      const mats =
+        typeIdx === 0
+          ? [
+              new THREE.MeshLambertMaterial({ map: TEXTURE_BANK.grassSide.tex }),
+              new THREE.MeshLambertMaterial({ map: TEXTURE_BANK.grassSide.tex }),
+              new THREE.MeshLambertMaterial({ map: TEXTURE_BANK.grassTop.tex }),
+              new THREE.MeshLambertMaterial({ map: TEXTURE_BANK.dirt.tex }),
+              new THREE.MeshLambertMaterial({ map: TEXTURE_BANK.grassSide.tex }),
+              new THREE.MeshLambertMaterial({ map: TEXTURE_BANK.grassSide.tex })
+            ]
+          : new THREE.MeshLambertMaterial({ map: texMap[typeIdx] || TEXTURE_BANK.dirt.tex });
+      matCache.set(typeIdx, mats);
+      return mats;
+    }
+
+    function buildChunk(cx, cz) {
+      const key = `${cx},${cz}`;
+      if (chunks.has(key)) return;
+      const group = new THREE.Group();
+      const buckets = new Map();
+      const sx = cx * CHUNK_SIZE;
+      const sz = cz * CHUNK_SIZE;
+
+      const pushInstance = (bx, by, bz, typeIdx) => {
+        if (typeIdx === null || typeIdx === undefined) return;
+        const bk = `${bx},${by},${bz}`;
+        if (worldEdits.get(bk) === null) return;
+        if (
+          getBlockAt(bx + 1, by, bz) !== null &&
+          getBlockAt(bx - 1, by, bz) !== null &&
+          getBlockAt(bx, by + 1, bz) !== null &&
+          
+```
